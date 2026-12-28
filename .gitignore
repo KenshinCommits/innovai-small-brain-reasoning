@@ -1,0 +1,18 @@
+# Archives and large or regenerable data
+*.zip
+small_brain_big_reasoning_starter_kit/data/train.jsonl
+proxy_train.jsonl
+proxy_labels.jsonl
+proxy_inputs.jsonl
+
+# Training runs, predictions, weights
+runs/
+out/
+out_zero/
+weights/
+weights_zero/
+
+# Junk
+__pycache__/
+.DS_Store
+*.pyc
