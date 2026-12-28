@@ -2,7 +2,7 @@
 
 We are fine-tuning a small open model (at most 2.0B parameters) to solve logic and aptitude puzzles for Innov-AI-tion 2027 (Elan & nVision, IIT Hyderabad). This guide gets you from zero to running experiments on Kaggle's free T4 GPUs.
 
-**Status:** the starter kit is unpacked and the local proxy test split works. We have not trained or scored any model yet, so the first job is the baseline in [step 2](#2-run-the-baseline).
+**Status:** the starter kit is unpacked and the local proxy test split works. The baseline and the first proxy experiment are done. **The untrained model is still our best candidate** (proxy objective 0.3381); fine-tuning at `lr 5e-5` dropped it to 0.1517. See [Experiments](#experiments).
 
 > **Keep everything private until the deadline:** this repo, the Kaggle dataset, the notebooks and the weights.
 
@@ -133,7 +133,8 @@ Change `NAME` for every experiment so that runs do not overwrite each other.
 ```python
 NAME = "lr5e-5_n2000"
 run(sys.executable, f"{KIT}/train_sft.py", "--model", BASE, "--train", "proxy_train.jsonl",
-    "--out", f"runs/{NAME}", "--n", "2000", "--lr", "5e-5")
+    "--out", f"runs/{NAME}", "--n", "2000", "--lr", "5e-5",
+    "--micro-bs", "2", "--grad-accum", "8")
 
 W = f"/kaggle/working/runs/{NAME}_weights"
 os.makedirs(W, exist_ok=True)
@@ -157,9 +158,9 @@ Change one thing at a time and add a row for every run, including failures. We n
 
 | Change | Seen | Harder | Unseen | Objective | Tokens/puzzle |
 |---|---|---|---|---|---|
-| Untrained Qwen3-1.7B (proxy) | | | | | |
+| Untrained Qwen3-1.7B (proxy) | 0.4488 | 0.2697 | 0.3240 | **0.3381** | 359.8 |
 | Default SFT, `--n 2000` (lr `2e-4`) | | | | | |
-| `--lr 5e-5 --n 2000` | | | | | |
+| `--lr 5e-5 --n 2000` | 0.3067 | 0.1382 | 0.0960 | **0.1517** | 224.8 |
 | Best adapter, scaled 0.25 | | | | | |
 | Best adapter, scaled 0.5 | | | | | |
 | Best adapter, scaled 0.75 | | | | | |
@@ -167,7 +168,15 @@ Change one thing at a time and add a row for every run, including failures. We n
 | With open reasoning data | | | | | |
 | With synthetic puzzles | | | | | |
 
-These are hypotheses, not proven gains:
+Both scored runs passed `validate.py`. Notes on the `lr 5e-5` run:
+
+- No family improved, including the six it trained on.
+- Empty answers rose from 119 to 375 of 1,000. Accuracy on the answered puzzles also fell, from 41% to 32%.
+- We have not read the empty outputs yet, so the cause is unknown. Do that before training again.
+
+The default SFT row is blank because that adapter must not be scored on the proxy (see [Gotchas](#gotchas)). On the first 200 dev puzzles (only `arith` and `blood`), it scored 0.3933 against 0.4827 untrained.
+
+These are hypotheses, not proven gains (the first did not help in the run above):
 
 1. **Gentler training:** use `--lr 5e-5 --n 2000`. Smaller changes to the model may preserve its general reasoning.
 2. **LoRA scaling before merge:** weaken the adapter to 0.25, 0.5 or 0.75 of its strength. This needs no retraining; see below.
@@ -190,6 +199,9 @@ Then repeat the scoring part of step 6 with a new weights folder whose `adapter`
 
 ## Gotchas
 
+- **Training runs out of memory on a T4 at the default batch size.** Use `--micro-bs 2 --grad-accum 8`.
+- **Set Persistence to "Files only" on Kaggle.** With it off, a new session starts with an empty `/kaggle/working`; we lost an adapter this way.
+- **Uninstall `torchao` before training:** `!pip uninstall -y torchao`.
 - **No mid-run checkpoints.** `train_sft.py` uses `save_strategy="no"`, so a crash or timeout loses the whole run. Start with small `--n` values.
 - **`solve.py` silently ignores unknown arguments.** A typo such as `--weight-dir` gives no clear warning. Check `base_model` and `adapter` in `run_info.json` after each run.
 - **A missing adapter is also silent.** If `weights/adapter` does not exist, `solve.py` runs the untrained model.
